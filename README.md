@@ -100,6 +100,15 @@ That checks now and every 60 minutes. You get one Slack message when a domain go
 
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and Node.js 20 or newer on your computer for the one-time deploy. After that your computer is out of the picture.
 
+**Before you start: switch Workers on in your Cloudflare account.** A new account has not done this yet, and the commands below fail until it has.
+
+1. Verify your email address if Cloudflare is still asking you to.
+2. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** (under Compute on newer dashboards).
+3. The first visit sets up your free `workers.dev` subdomain. Pick a name if it asks. That name becomes part of your Worker's address.
+4. Stay on the Free plan. No card is needed.
+
+If you have deployed a Worker on this account before, skip this.
+
 **1. Get the code and log in to Cloudflare.**
 
 ```sh
@@ -158,6 +167,7 @@ Set `FORWARD_TO` and `MODE = "dry_run"` in `wrangler.toml`, run `npx wrangler de
 
 **Good to know about the Worker**
 
+- If `npx wrangler deploy` says you need to register a `workers.dev` subdomain, do the "Before you start" steps above and deploy again.
 - Watch what it does with `npx wrangler tail`, or in the Cloudflare dashboard under the Worker's Logs.
 - Cloudflare's free plan allows 50 outgoing requests per run. EmailBison hands back inboxes in small pages, so the free plan covers roughly 500 sender inboxes. Past that, the run fails safely and tells Slack. The $5 a month Workers plan lifts the cap.
 - The Worker has no button for a manual flip or restore. Use the command line version for that, on a domain the Worker is not in the middle of handling.
