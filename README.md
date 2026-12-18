@@ -2,7 +2,7 @@
 
 Keeps prospect replies from vanishing when a cold email sending domain loses its inboxes.
 
-It runs on its own, on your computer or a small server. Every hour it reads your sender inboxes from EmailBison and your domains from Zapmail. When every inbox on a domain is disconnected, it tells you in Slack. If you turn forwarding on, it also points that domain's MX at an ImprovMX catch-all, so replies land in an inbox you pick, and points it back when an inbox reconnects.
+It runs on its own. Pick one of two ways: a free Cloudflare Worker with no server to look after, or a small program on your own computer or server. Every hour it reads your sender inboxes from EmailBison and your domains from Zapmail. When every inbox on a domain is disconnected, it tells you in Slack. If you turn forwarding on, it also points that domain's MX at an ImprovMX catch-all, so replies land in an inbox you pick, and points it back when an inbox reconnects.
 
 For people who send with **EmailBison** and host the sending domains in **Zapmail**.
 
@@ -31,7 +31,18 @@ One connected inbox keeps a domain on its own mail. A failed read of EmailBison 
 - Optional: a Slack incoming webhook URL for alerts.
 - For `dry_run` and `live` only: an ImprovMX API key on a plan that covers your domain count, and an inbox to forward to.
 
-## Quick start
+## Two ways to run it
+
+| | Cloudflare Worker | Your own computer or server |
+| --- | --- | --- |
+| Keeps running by itself | yes, Cloudflare runs it hourly | only while that machine is on |
+| Cost | free plan covers it for most accounts | whatever the machine costs |
+| Set up | about 15 minutes, [steps below](#run-it-on-cloudflare-no-server) | about 10 minutes, [Quick start](#quick-start-on-your-own-computer) |
+| Where secrets live | Cloudflare secrets and a private KV store | `.env` and `~/.config` on your machine |
+
+Most people want the Worker. Use the computer version to try it first or if you already keep a server.
+
+## Quick start on your own computer
 
 About ten minutes. Nothing here changes DNS.
 
@@ -85,6 +96,76 @@ That checks now and every 60 minutes. You get one Slack message when a domain go
 
 **6. Turn on forwarding later, when you want it.** Create an [ImprovMX](https://improvmx.com) account on a plan that covers your domain count, add `IMPROVMX_API_KEY` and `FORWARD_TO` to `.env`, and set `MODE=dry_run`. Read what it says it would do. Then read [Read this before you set MODE=live](#read-this-before-you-set-modelive) and switch to `MODE=live`.
 
+## Run it on Cloudflare, no server
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and Node.js 20 or newer on your computer for the one-time deploy. After that your computer is out of the picture.
+
+**1. Get the code and log in to Cloudflare.**
+
+```sh
+git clone https://github.com/einstein99999/mx-failover-watch.git
+cd mx-failover-watch
+npx wrangler login
+```
+
+**2. Create the storage.** This holds the Zapmail sign-in and the per-domain state.
+
+```sh
+npx wrangler kv namespace create STATE
+```
+
+It prints an `id`. Copy it.
+
+**3. Make your settings file.**
+
+```sh
+cp wrangler.toml.example wrangler.toml
+```
+
+Open `wrangler.toml`. Paste the `id` from step 2, and set `EMAILBISON_URL` to the address you log in to EmailBison at. Leave `MODE = "watch"`. This file is git ignored.
+
+**4. Add your secrets.** Each command asks you to paste a value. Secrets are stored encrypted by Cloudflare and never appear in a file.
+
+```sh
+npx wrangler secret put ADMIN_KEY            # make up a long password, 16 characters or more
+npx wrangler secret put EMAILBISON_API_KEY   # EmailBison: Settings, API. Several workspaces: keys with commas between
+npx wrangler secret put SLACK_WEBHOOK_URL    # optional, a Slack incoming webhook URL
+```
+
+`ADMIN_KEY` is the password for the Worker's own page. Nobody can sign in, check or run without it.
+
+**5. Deploy.**
+
+```sh
+npx wrangler deploy
+```
+
+It prints your Worker's address, like `https://mx-failover-watch.<your-name>.workers.dev`.
+
+**6. Sign in to Zapmail.** Open that address in your browser. Type your admin key and press **Sign in to Zapmail**. Approve on Zapmail's page. You land back on a page that says "Signed in to Zapmail".
+
+**7. Check.** Back on the Worker page, type the admin key and press **Check now**. You see each domain with its inbox count and how many are down. Nothing is saved and nobody is alerted.
+
+That's it. The Worker now runs every hour at minute 17. You get one Slack message when a whole domain goes down and one when an inbox comes back. If a run cannot happen at all (expired sign-in, EmailBison down), Slack hears about it once a day until it is fixed.
+
+**To turn on forwarding later:** create an [ImprovMX](https://improvmx.com) account on a plan that covers your domain count, then:
+
+```sh
+npx wrangler secret put IMPROVMX_API_KEY
+```
+
+Set `FORWARD_TO` and `MODE = "dry_run"` in `wrangler.toml`, run `npx wrangler deploy`, and press **Check now** and **Run now** to read what it would do. Read [Read this before you set MODE=live](#read-this-before-you-set-modelive), then set `MODE = "live"` and deploy again.
+
+**Good to know about the Worker**
+
+- Watch what it does with `npx wrangler tail`, or in the Cloudflare dashboard under the Worker's Logs.
+- Cloudflare's free plan allows 50 outgoing requests per run. EmailBison hands back inboxes in small pages, so the free plan covers roughly 500 sender inboxes. Past that, the run fails safely and tells Slack. The $5 a month Workers plan lifts the cap.
+- The Worker has no button for a manual flip or restore. Use the command line version for that, on a domain the Worker is not in the middle of handling.
+- To remove everything: `npx wrangler delete`, then delete the KV namespace in the dashboard.
+- Run one copy only. The Worker and the command line version keep separate sign-ins and separate state.
+
+## More on the computer version
+
 ### The Zapmail sign-in
 
 The tool talks to Zapmail through its MCP server (`https://mcp.zapmail.ai/mcp`), the same one Claude and Cursor connect to. `login` registers this tool as a client, opens Zapmail's consent page, and catches the result on `http://127.0.0.1:8765/callback`. Set `ZAPMAIL_LOGIN_PORT` if that port is taken.
@@ -110,7 +191,7 @@ Pick one way to keep it going:
 - `run` from cron. See [examples/crontab.txt](examples/crontab.txt).
 - `run` from launchd on a Mac. See [examples/launchd.plist](examples/launchd.plist).
 
-A hosted scheduler with a fresh disk on each run (GitHub Actions and the like) does not fit: the Zapmail token and the saved MX live in files that must survive between runs.
+A hosted scheduler with a fresh disk on each run (GitHub Actions and the like) does not fit the computer version: the Zapmail token and the saved MX live in files that must survive between runs. Use the Cloudflare Worker for that.
 
 ### By hand
 
@@ -140,6 +221,8 @@ A domain you flip by hand stays flipped until you restore it by hand.
 
 Settings are read from the real environment first, then `./.env`, then `.env` in the `MXW_HOME` folder.
 
+On the Worker the same names apply. Plain ones go under `[vars]` in `wrangler.toml`; API keys, `SLACK_WEBHOOK_URL` and `ADMIN_KEY` are set with `npx wrangler secret put`. `MXW_HOME` and `ZAPMAIL_LOGIN_PORT` do not apply there.
+
 ## Where your secrets live
 
 Nothing secret belongs in this folder except `.env`, and `.gitignore` blocks it.
@@ -149,6 +232,8 @@ Nothing secret belongs in this folder except `.env`, and `.gitignore` blocks it.
 - `.env`: your EmailBison key, ImprovMX key and Slack webhook.
 
 `node bin/cli.mjs logout` deletes the Zapmail token from the computer.
+
+On the Worker, keys are Cloudflare secrets, and the Zapmail token and state sit in your private KV namespace. The Worker's page shows nothing without the admin key, and it never shows a key or token. `wrangler.toml` holds no secret and is git ignored anyway.
 
 ## Read this before you set MODE=live
 
@@ -176,6 +261,7 @@ Covered by the test suite here with stand-in servers, and not yet run by this st
 
 - The Zapmail browser sign-in, token refresh and the MCP calls. The live server's sign-in metadata and client registration were checked and match what the tool sends.
 - The EmailBison read, the ImprovMX set up, and the Slack post.
+- The Cloudflare Worker. It passes its tests and bundles cleanly with `wrangler deploy --dry-run`, and Zapmail accepted a Worker address for the sign-in return. It has not been deployed and run end to end.
 
 Run `check` and `dry_run` on your own account before you trust it. Open an issue if a live response does not match.
 

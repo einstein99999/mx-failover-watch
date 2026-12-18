@@ -48,7 +48,7 @@ test('login registers a public client, proves PKCE, and saves the token', async 
     assert.deepEqual(auth.seen.register.redirect_uris, ['http://127.0.0.1:18765/callback']);
     assert.equal(auth.seen.authorize.code_challenge_method, 'S256');
     assert.equal(auth.seen.authorize.scope, 'domains', 'asks only for domain access');
-    assert.equal(auth.seen.authorize.code_challenge, pkceChallenge(auth.seen.token.code_verifier));
+    assert.equal(auth.seen.authorize.code_challenge, await pkceChallenge(auth.seen.token.code_verifier));
     assert.equal(auth.seen.token.code, 'code-abc');
     assert.equal(auth.seen.token.client_id, 'client-123');
   } finally {

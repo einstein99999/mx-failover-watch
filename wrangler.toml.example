@@ -1,0 +1,25 @@
+# Copy to wrangler.toml and fill in the two marked lines.
+# wrangler.toml is git ignored, so your own values stay out of git.
+name = "mx-failover-watch"
+main = "worker/index.mjs"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# Every hour at minute 17.
+[triggers]
+crons = ["17 * * * *"]
+
+# Holds the Zapmail sign-in and the per-domain state.
+[[kv_namespaces]]
+binding = "STATE"
+id = "PASTE_THE_ID_FROM_wrangler_kv_namespace_create"   # <-- fill in
+
+# Plain settings. Secrets (API keys, the admin key, the Slack webhook) do NOT
+# go here: set them with `npx wrangler secret put NAME`.
+[vars]
+MODE = "watch"
+WAIT_HOURS = "6"
+EMAILBISON_URL = "https://your-instance.example.com"   # <-- fill in
+FORWARD_TO = ""
+# ONLY_DOMAINS = ""
+# SKIP_DOMAINS = ""

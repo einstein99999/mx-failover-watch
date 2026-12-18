@@ -63,7 +63,7 @@ export async function emailbisonInboxes({ baseUrl, apiKeys, fetch: f = fetch, ma
 export function improvmx(apiKey, opts = {}) {
   const f = opts.fetch ?? fetch;
   const base = opts.base ?? 'https://api.improvmx.com/v4';
-  const headers = { Authorization: `Basic ${Buffer.from(`api:${apiKey}`).toString('base64')}`, 'Content-Type': 'application/json' };
+  const headers = { Authorization: `Basic ${btoa(`api:${apiKey}`)}`, 'Content-Type': 'application/json' };
   const call = async (path, init = {}) => readJson(await f(`${base}${path}`, { ...init, headers }));
   return {
     /** Make sure the domain is in the account with a catch-all to `forwardTo`. */

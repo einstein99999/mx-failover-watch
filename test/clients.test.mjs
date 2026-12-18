@@ -10,11 +10,11 @@ const res = (body, { status = 200, type = 'application/json' } = {}) =>
 const memStore = (tok) => ({ saved: [], async read() { return tok; }, async write(t) { tok = t; this.saved.push(t); } });
 const toolResult = (id, payload) => ({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } });
 
-test('PKCE challenge is the base64url SHA-256 of the verifier', () => {
+test('PKCE challenge is the base64url SHA-256 of the verifier', async () => {
   const v = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
   // The example pair from RFC 7636, appendix B.
-  assert.equal(pkceChallenge(v), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
-  assert.equal(pkceChallenge(v), createHash('sha256').update(v).digest('base64url'));
+  assert.equal(await pkceChallenge(v), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
+  assert.equal(await pkceChallenge(v), createHash('sha256').update(v).digest('base64url'));
 });
 
 test('parseRpc reads a plain JSON answer and an SSE answer', () => {
