@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS: runs the watch once an hour while you are logged in.
+  1. Change the two /path/to entries below.
+  2. Save as ~/Library/LaunchAgents/com.example.mx-failover-watch.plist
+  3. launchctl load ~/Library/LaunchAgents/com.example.mx-failover-watch.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.mx-failover-watch</string>
+  <key>WorkingDirectory</key><string>/path/to/mx-failover-watch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>node</string>
+    <string>bin/cli.mjs</string>
+    <string>run</string>
+  </array>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/tmp/mx-failover-watch.log</string>
+  <key>StandardErrorPath</key><string>/tmp/mx-failover-watch.log</string>
+</dict>
+</plist>

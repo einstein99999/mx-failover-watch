@@ -1,0 +1,15 @@
+{
+  "name": "mx-failover-watch",
+  "version": "0.1.0",
+  "description": "Watch EmailBison sender inboxes on Zapmail domains and, when a whole domain goes down, point its MX at a catch-all forwarder so replies are not lost.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "bin": { "mx-failover-watch": "bin/cli.mjs" },
+  "scripts": {
+    "test": "node --test",
+    "login": "node bin/cli.mjs login",
+    "check": "node bin/cli.mjs check",
+    "start": "node bin/cli.mjs loop"
+  }
+}

@@ -1,0 +1,10 @@
+# Secrets and local state never belong in git.
+.env
+.env.*
+!.env.example
+*.token.json
+zapmail.json
+state.json
+*.log
+node_modules/
+.DS_Store

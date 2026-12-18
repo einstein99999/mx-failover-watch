@@ -1,0 +1,3 @@
+# Run once an hour, at minute 17. Change both paths to yours.
+# crontab -e, then paste the line below.
+17 * * * * cd /path/to/mx-failover-watch && /usr/bin/env node bin/cli.mjs run >> "$HOME/.config/mx-failover-watch/run.log" 2>&1
