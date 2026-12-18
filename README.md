@@ -29,7 +29,20 @@ One connected inbox keeps a domain on its own mail. A failed read of EmailBison 
 - An EmailBison API key for each workspace you want watched.
 - A Zapmail account. You sign in through the browser once. No Zapmail API key is used.
 - Optional: a Slack incoming webhook URL for alerts.
-- For `dry_run` and `live` only: an ImprovMX API key on a plan that covers your domain count, and an inbox to forward to.
+- For `dry_run` and `live` only: a paid ImprovMX account that covers your domain count, its API key, and an inbox to forward to. You can add this later, on the day you need it.
+
+## What it costs, and when to start paying
+
+Watching is free. Forwarding needs a paid account with the MX forwarding provider, [ImprovMX](https://improvmx.com/pricing). Its free plan covers one domain, and a sending fleet has many. When this was written, Premium was $9 a month for 30 domains and Pro was $24 a month for 100. Check their pricing page for today's numbers.
+
+You do not need to pay on day one. The way to use this tool:
+
+1. **Set it up now in `watch` mode, with no ImprovMX account at all.** It costs nothing and it tells you in Slack the hour a whole domain goes down.
+2. **Pay only when you need it.** When Google or Microsoft bans the inboxes on a domain and you still want the replies that are on their way, upgrade ImprovMX, add `IMPROVMX_API_KEY` and `FORWARD_TO`, and set `MODE=live`.
+3. **Replies start arriving on the next hourly run.** The clock on a down domain has been running since `watch` first saw it, so a domain that has already been down longer than `WAIT_HOURS` flips right away. In a hurry, use `flip <domain> --yes` from the command line and skip the wait.
+4. **Stop paying when you are done.** Once the dead domains are replaced and replies have dried up, restore or retire those domains, set `MODE=watch` again, and downgrade ImprovMX.
+
+The setup steps below leave you at step 1.
 
 ## Two ways to run it
 
