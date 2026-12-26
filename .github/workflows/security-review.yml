@@ -1,0 +1,183 @@
+name: Security Review
+
+# Reads each pull request for security holes with Anthropic's
+# claude-code-security-review action, paid through an OpenRouter key.
+#
+# Runs when a PR is opened, reopened or marked ready. Drafts wait until they are
+# marked ready. Later pushes do NOT rescan.
+# To scan again, add the label `security-review` (take it off first if it is there).
+#
+# Green means the review finished and found nothing. Red means it found something
+# OR it did not finish. The action alone reports a failed review as zero findings,
+# so the last step here is what makes the result trustworthy. Keep it.
+#
+# What stops a runaway: a scan starts only from the events below, never from its own
+# comments. One scan per PR at a time, DAILY_LIMIT scans a day, 25 minutes a scan, and
+# the spending limit on the OpenRouter key itself, which is the only hard dollar cap.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, labeled]
+
+permissions:
+  actions: read # to count today's runs
+  contents: read
+  pull-requests: write # to post findings as review comments
+
+jobs:
+  security-review:
+    # Never run on forks: the action is not hardened against prompt injection.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'labeled' && github.event.label.name == 'security-review' ||
+      github.event.action != 'labeled' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: security-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Stop if today's limit is used up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAILY_LIMIT: 25 # scans in the last 24 hours, this one included
+        run: |
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          runs=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/security-review.yml/runs" \
+            -f created=">=$since" -F per_page=100 \
+            --jq '.workflow_runs[] | select(.conclusion != "skipped") | .id')
+          # Count scans, not runs: a run that this step refused never reached the scan.
+          n=0
+          for id in $runs; do
+            c=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=all&per_page=100" \
+              --jq '[.jobs[] | select(any(.steps[]; .name == "Security review" and .conclusion != "skipped") or .status != "completed")] | length')
+            n=$((n + c))
+          done
+          echo "$n scan(s) in the last 24 hours, limit $DAILY_LIMIT"
+          if [ "$n" -gt "$DAILY_LIMIT" ] || [ "$(wc -w <<< "$runs")" -ge 100 ]; then
+            echo "::error title=Daily scan limit reached::$n scans in 24 hours, limit $DAILY_LIMIT. Nothing was reviewed. Check what keeps starting scans."
+            exit 1
+          fi
+
+      - name: Check the OpenRouter key
+        id: key
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error title=No OpenRouter key::Add the repository secret OPENROUTER_API_KEY, then re-run this job. Nothing was reviewed."
+            exit 1
+          fi
+          K="$RUNNER_TEMP/key.json"
+          code=$(curl -sS --retry 2 -m 30 -o "$K" -w '%{http_code}' \
+            -H "Authorization: Bearer $OPENROUTER_API_KEY" https://openrouter.ai/api/v1/key) || code=000
+          if [ "$code" != 200 ]; then
+            echo "::error title=OpenRouter key check failed::OpenRouter answered HTTP $code. Nothing was reviewed."
+            exit 1
+          fi
+          if jq -e '.data.limit_remaining != null and .data.limit_remaining <= 0' "$K" >/dev/null; then
+            echo "::error title=OpenRouter key is out of budget::Raise its limit or wait for the reset. Nothing was reviewed."
+            exit 1
+          fi
+          if jq -e '.data.limit == null' "$K" >/dev/null; then
+            echo "::warning title=OpenRouter key has no spending limit::Set one on the key in OpenRouter. It is the only hard dollar cap."
+          else
+            echo "::notice title=OpenRouter key limit::$(jq -r '.data | "$\(.limit) limit, $\(.limit_remaining) left, resets: \(.limit_reset // "never")"' "$K")"
+          fi
+          echo "usage=$(jq -r '.data.usage // empty' "$K")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          # Leave out this repo's Claude hooks and settings. They are for people's
+          # machines and would otherwise run in a job that holds a key.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/.claude/
+            !/.mcp.json
+
+      # The action reads the PR's newest diff, but the files above are from the commit
+      # that started this run. Stop if they no longer match.
+      - name: Stop if the PR changed while this run was waiting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$now" != "$SHA" ]; then
+            echo "::error title=New commits arrived::Nothing was reviewed. Add the label security-review to scan the newest commit."
+            exit 1
+          fi
+
+      - name: Security review
+        uses: anthropics/claude-code-security-review@a0362462011c6751cb518d56f8343738fa10e960 # main, 2026-12-22
+        env:
+          ANTHROPIC_BASE_URL: https://openrouter.ai/api
+          # OpenRouter wants the key as a bearer token. The action also insists on claude-api-key.
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          # Helper agents ask for models by family, so give those OpenRouter names too.
+          ANTHROPIC_DEFAULT_OPUS_MODEL: anthropic/claude-opus-5.6
+          ANTHROPIC_DEFAULT_SONNET_MODEL: anthropic/claude-sonnet-5.6
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropic/claude-haiku-5.5
+        with:
+          claude-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          claude-model: anthropic/claude-opus-5.6
+          claudecode-timeout: 15 # minutes; a scan that hangs is stopped, not retried
+          # The action marks a PR as done before it scans, so a failed scan could never
+          # be retried. The triggers above already decide when a scan happens.
+          run-every-commit: true
+
+      - name: Fail unless the review really finished clean
+        if: always() && steps.key.outcome == 'success'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          USAGE_BEFORE: ${{ steps.key.outputs.usage }}
+        run: |
+          R=claudecode-results.json
+          L=claudecode-error.log
+          say() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+
+          sleep 15 # OpenRouter's usage total can lag a little
+          after=$(curl -sS -m 30 -H "Authorization: Bearer $OPENROUTER_API_KEY" https://openrouter.ai/api/v1/key | jq -r '.data.usage // empty') || after=
+          if [ -n "$USAGE_BEFORE" ] && [ -n "$after" ]; then
+            say "Approximate cost of this scan: \$$(jq -n --argjson a "$after" --argjson b "$USAGE_BEFORE" '($a - $b) * 100 | round / 100')"
+            say ""
+          fi
+
+          if ! jq -e 'type == "object" and (has("error") | not) and (.findings | type == "array")' "$R" >/dev/null 2>&1; then
+            why=$(jq -r '.error // "no usable results"' "$R" 2>/dev/null | tr '\r\n' '  ' | cut -c1-600) || true
+            say "**The review did not run.** Nothing was checked."
+            echo "::error title=Security review did not run::${why:-no results file}"
+            exit 1
+          fi
+
+          n=$(jq '.findings | length' "$R")
+          dropped=$(jq '.filtering_summary.excluded_findings // 0' "$R")
+          if grep -qE 'Claude API (validation|call) failed|Failed to initialize Claude client' "$L" 2>/dev/null; then
+            echo "::warning title=False positive filter did not run::Findings are unfiltered, so expect more noise."
+          fi
+          if [ "$dropped" != 0 ]; then
+            say "$dropped dropped as likely false positives. They are in the security-review-results artifact."
+            say ""
+          fi
+
+          if [ "$n" -gt 0 ]; then
+            say "**$n finding(s)**"
+            say ""
+            jq -r '.findings[] | "- **\(.severity // "?")** `\(.file // "?"):\(.line // "?")` \(.description // "" | gsub("[\r\n]+"; " "))"' "$R" >> "$GITHUB_STEP_SUMMARY"
+            # The action comments only once per PR, so mark every finding on its line here too.
+            jq -r 'def d: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+              def p: d | gsub(":"; "%3A") | gsub(","; "%2C");
+              .findings[] | "::error title=Security issue,file=\(.file // "?" | tostring | p),line=\(.line // 1 | tostring | p)::\(.description // "" | tostring | d)"' "$R"
+            echo "::error title=Security review found $n issue(s)::See the job summary and the marked lines."
+            exit 1
+          fi
+          if ! jq -e '.analysis_summary.review_completed == true' "$R" >/dev/null; then
+            say "**The review did not finish.** Zero findings here does not mean clean."
+            echo "::error title=Security review did not finish::The model's answer was not usable. Re-run the job."
+            exit 1
+          fi
+          say "Review finished. No findings."
